@@ -91,51 +91,51 @@ impl Tile {
     }
 }
 
+type State = (usize, usize, u128);
+
 const DIRECTIONS: [(isize, isize); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
 
-fn process_points(grid: &[Vec<String>]) -> Board {
+fn process_points(input_grid: &[Vec<String>]) -> Board {
     let mut flags: Vec<(usize, usize)> = Vec::new();
     let mut portals: HashMap<String, Vec<(usize, usize)>> = HashMap::new();
     let mut start: Option<(usize, usize)> = None;
-    let mut tile_grid: Vec<Vec<Tile>> = Vec::new();
+    let mut grid: Vec<Vec<Tile>> = Vec::new();
 
-    for row in 0..grid.len() {
+    for row in 0..input_grid.len() {
         let mut row_vec = Vec::new();
-        for col in 0..grid[row].len() {
-            let tile = Tile::parse_tile(&grid[row][col]);
+        for col in 0..input_grid[row].len() {
+            let tile = Tile::parse_tile(&input_grid[row][col]);
 
             match &tile {
                 Tile::Start => start = Some((row, col)),
                 Tile::Flag => flags.push((row, col)),
-                Tile::Teleporter(t_str) => { 
-                    portals.entry(t_str.to_string()).or_default().push((row, col));
+                Tile::Teleporter(t_str) => {
+                    portals.entry(t_str.clone()).or_default().push((row, col));
                 },
                 _ => {}
             }
 
             row_vec.push(tile);
         }
-        tile_grid.push(row_vec);
+        grid.push(row_vec);
     }
 
     let start = start.expect("grid missing start tile");
 
     Board {
-        grid: tile_grid,
+        grid,
         start,
         flags,
         portals,
     }
 }
 
-type State = (usize, usize, u128);
-
-fn explore(board: Board) -> State {
+fn explore(board: Board) -> (HashMap<State, State>, State) {
     let start = board.start;
-    let tile_grid = board.grid;
+    let grid = board.grid;
     let flags = board.flags;
     let portals = board.portals;
-
+    
     let mut flag_bits: HashMap<(usize, usize), u32> = HashMap::new();
     for (idx, &(row, col)) in flags.iter().enumerate() {
         flag_bits.insert((row, col), idx as u32);
@@ -147,13 +147,13 @@ fn explore(board: Board) -> State {
         (1u128 << flags.len()) - 1
     };
 
-    let mut visited = HashSet::new();
-    let mut queue = VecDeque::new();
+    let mut visited: HashSet<State> = HashSet::new();
+    let mut queue: VecDeque<State> = VecDeque::new();
     let mut parent_map: HashMap<State, State> = HashMap::new();
+
     let start_state = (start.0, start.1, 0u128);
     queue.push_back(start_state);
-   
-    let mut count: usize = 0;
+
     while let Some((row, col, mask)) = queue.pop_front() {
         let mut next_mask = mask;
 
@@ -164,17 +164,13 @@ fn explore(board: Board) -> State {
         if visited.contains(&(row, col, next_mask)) {
             continue;
         }
-        count += 1;
         visited.insert((row, col, next_mask));
 
         if next_mask == all_flags_mask {
-            println!("Found in {} moves", count);
-            // TODO: backtrack parent_map
-            println!("{}", parent_map.len());
-            return (row, col, next_mask);
+            return (parent_map, (row, col, next_mask));
         }
 
-        match &tile_grid[row][col] {
+        match &grid[row][col] {
             Tile::Teleporter(label) => {
                 if let Some(pair) = portals.get(label) {
                     for &(tp_row, tp_col) in pair {
@@ -195,8 +191,8 @@ fn explore(board: Board) -> State {
 
             if new_row < 0
                 || new_col < 0
-                || new_row >= tile_grid.len() as isize
-                || new_col >= tile_grid[0].len() as isize
+                || new_row >= grid.len() as isize
+                || new_col >= grid[0].len() as isize
             {
                 continue;
             }
@@ -204,7 +200,7 @@ fn explore(board: Board) -> State {
             let new_row = new_row as usize;
             let new_col = new_col as usize;
 
-            match &tile_grid[new_row][new_col] {
+            match &grid[new_row][new_col] {
                 Tile::Blocked => continue,
                 _ => {
                     if !visited.contains(&(new_row, new_col, next_mask)) {
@@ -220,9 +216,19 @@ fn explore(board: Board) -> State {
     panic!("no solution found");
 }
 
-fn construct_sequence(grid: &[Vec<String>]) {
+fn construct_sequence(grid: &[Vec<String>]) -> Vec<(usize, usize)> {
     let board: Board = process_points(grid);
-    explore(board);
+    let (parent_map, end_state) = explore(board);
+
+    let mut moves: Vec<(usize, usize)> = Vec::new();
+    let mut curr: State = end_state;
+    while let Some(parent) = parent_map.get(&curr) {
+        moves.push((curr.0, curr.1));
+        curr = *parent;
+    }
+
+    moves.reverse();
+    moves
 }
 
 fn main() {
